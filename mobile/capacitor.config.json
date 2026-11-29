@@ -1,0 +1,6 @@
+{
+  "appId": "com.fantasyengine.ai",
+  "appName": "Fantasy AI",
+  "webDir": "www",
+  "server": { "url": "https://REPLACE-ME.onrender.com", "cleartext": false }
+}

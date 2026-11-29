@@ -1,0 +1,16 @@
+# Render Blueprint: New + -> Blueprint -> pick this repo. Free plan sleeps after ~15 min idle.
+services:
+  - type: web
+    name: fantasy-engine-ai
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: FEAI_REQUIRE_LIVE     # real FPL data only - never the synthetic demo
+        value: "1"
+      - key: FEAI_TRUST_PROXY      # use X-Forwarded-For so the rate limiter sees real client IPs
+        value: "1"
+      - key: FEAI_RATE_LIMIT
+        value: "120"
+      - key: FEAI_ENTRY_RATE_LIMIT
+        value: "12"

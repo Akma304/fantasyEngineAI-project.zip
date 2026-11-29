@@ -1,0 +1,5 @@
+# The engine itself (app/engine, app/data, app/cli.py) uses only the Python 3.10+ stdlib.
+# These are needed only for the HTTP API (app/api.py):
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.6

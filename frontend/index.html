@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FANTASY ENGINE AI</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0a1120">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fantasy AI">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">⚽</span><div><b>FANTASY ENGINE AI</b><small id="gwLabel">…</small></div></div>
+  <nav id="tabs">
+    <button data-tab="overview" class="on">نظرة عامة</button>
+    <button data-tab="squad">فريقي</button>
+    <button data-tab="transfers">التحويلات</button>
+    <button data-tab="captain">الكابتن</button>
+    <button data-tab="traps">Traps & Gems</button>
+    <button data-tab="chips">الشيبس</button>
+    <button data-tab="matches">المباريات</button>
+  </nav>
+</header>
+
+<div id="demoBanner" class="banner" hidden></div>
+
+<main>
+  <section id="tab-overview" class="tab"></section>
+
+  <section id="tab-squad" class="tab" hidden>
+    <div class="card" style="margin-bottom:16px">
+      <h2>استيراد فريقك من FPL</h2>
+      <div class="row wrap">
+        <input id="entryId" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="Team ID (مثال: 1234567)" style="max-width:240px">
+        <button id="importBtn" class="primary">جلب فريقي</button>
+        <span class="muted">الرقم موجود في رابط صفحتك: fantasy.premierleague.com/entry/<b dir="ltr">XXXXXX</b>/event/…</span>
+      </div>
+      <div id="importMsg" aria-live="polite"></div>
+    </div>
+    <div class="grid two">
+      <div class="card">
+        <h2>إضافة لاعبين</h2>
+        <div class="row">
+          <input id="q" type="search" placeholder="ابحث باسم اللاعب…" autocomplete="off">
+          <select id="posFilter">
+            <option value="">كل المراكز</option><option value="1">GK</option><option value="2">DEF</option>
+            <option value="3">MID</option><option value="4">FWD</option>
+          </select>
+        </div>
+        <ul id="results" class="plist"></ul>
+      </div>
+      <div class="card">
+        <h2>تشكيلتي <span id="count" class="muted"></span></h2>
+        <div id="slots"></div>
+        <div class="row wrap">
+          <label>ITB £<input id="bank" type="number" step="0.1" min="0" value="0.5"></label>
+          <label>Free Transfers<input id="ft" type="number" min="0" max="5" value="1"></label>
+        </div>
+        <fieldset class="chipset"><legend>الشيبس المتبقية</legend>
+          <label><input type="checkbox" value="WC" checked> WC</label>
+          <label><input type="checkbox" value="FH" checked> FH</label>
+          <label><input type="checkbox" value="BB" checked> BB</label>
+          <label><input type="checkbox" value="TC" checked> TC</label>
+        </fieldset>
+        <div class="row wrap">
+          <button id="autoBtn" class="ghost">بناء تلقائي (Demo)</button>
+          <button id="clearBtn" class="ghost">مسح</button>
+          <button id="analyzeBtn" class="primary">حلّل فريقي 🔍</button>
+        </div>
+        <p id="squadMsg" class="muted"></p>
+      </div>
+    </div>
+    <div id="analysis"></div>
+  </section>
+
+  <section id="tab-transfers" class="tab" hidden></section>
+  <section id="tab-captain" class="tab" hidden></section>
+  <section id="tab-traps" class="tab" hidden></section>
+  <section id="tab-chips" class="tab" hidden></section>
+  <section id="tab-matches" class="tab" hidden></section>
+</main>
+
+<footer>تحليل تقديري مبني على نموذج xPts — ليس ضماناً للنتائج. بيانات FPL الرسمية عند توفر الاتصال.</footer>
+<script src="app.js"></script>
+</body>
+</html>

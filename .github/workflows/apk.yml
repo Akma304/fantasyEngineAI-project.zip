@@ -1,0 +1,44 @@
+name: Build Android APK
+# GitHub -> Actions -> "Build Android APK" -> Run workflow -> paste your Render URL.
+# The APK is a thin shell that opens your hosted app, so server updates need no new APK.
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "رابط التطبيق على Render (https://...onrender.com)"
+        required: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Configure and add Android platform
+        working-directory: mobile
+        env:
+          APP_URL: ${{ inputs.app_url }}
+        run: |
+          case "$APP_URL" in https://*) ;; *) echo "الرابط لازم يبدأ بـ https://"; exit 1;; esac
+          sed -i "s#https://REPLACE-ME.onrender.com#${APP_URL%/}#" capacitor.config.json
+          npm install
+          npx cap add android
+          npx cap sync android
+      - name: App icon
+        working-directory: mobile/android/app/src/main/res
+        run: |
+          rm -rf mipmap-anydpi-v26
+          for d in mipmap-*; do
+            for n in ic_launcher ic_launcher_round ic_launcher_foreground; do
+              cp "$GITHUB_WORKSPACE/frontend/icons/icon-192.png" "$d/$n.png"
+            done
+          done
+      - name: Build debug APK
+        working-directory: mobile/android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FantasyEngineAI-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
