@@ -1,1 +1,1 @@
-window.FEAI_PROXY = "";   // رابط الـ Worker، مثال: https://fantasy-proxy.اسمك.workers.dev
+window.FEAI_PROXY = "https://fantasy-proxy.akmagaming207.workers.dev";

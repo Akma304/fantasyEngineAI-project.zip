@@ -17,7 +17,7 @@ import urllib.error
 from typing import Any
 
 CHIP_KEYS = {"wildcard": "WC", "freehit": "FH", "bboost": "BB", "3xc": "TC"}
-HALF_SPLIT_GW = 19          # chips reset once per season at the GW19 deadline (2025/26+ rules)
+FIRST_HALF_END_GW = 19      # confirmed on live bootstrap-static: chips set 1 = GW2-19, set 2 = GW20-38
 MAX_BANKED_FT = 5
 
 
@@ -72,8 +72,8 @@ def estimate_free_transfers(history: dict, next_gw: int) -> int:
 
 
 def chips_available(history: dict, next_gw: int) -> tuple[list[str], list[dict]]:
-    """Each chip can be used once per half-season (split at GW19)."""
-    lo, hi = (1, HALF_SPLIT_GW - 1) if next_gw < HALF_SPLIT_GW else (HALF_SPLIT_GW, 38)
+    """Each chip can be used once per half-season (first half ends with GW19, second is GW20-38)."""
+    lo, hi = (1, FIRST_HALF_END_GW) if next_gw <= FIRST_HALF_END_GW else (FIRST_HALF_END_GW + 1, 38)
     used_now = {c["name"] for c in history.get("chips", []) if lo <= c["event"] <= hi}
     avail = [v for k, v in CHIP_KEYS.items() if k not in used_now]
     used = [{"chip": CHIP_KEYS.get(c["name"], c["name"]), "gw": c["event"]} for c in history.get("chips", [])]

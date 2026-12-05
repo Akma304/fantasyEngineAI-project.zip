@@ -105,3 +105,16 @@ class EntryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChipHalfBoundaryTests(unittest.TestCase):
+    """Real bootstrap-static: chip set 1 = GW2-19, set 2 = GW20-38."""
+
+    def test_gw19_chip_still_counts_for_first_half_and_resets_at_gw20(self):
+        hist = {"chips": [{"name": "wildcard", "event": 19}, {"name": "bboost", "event": 5}]}
+        avail19, _ = chips_available(hist, 19)          # planning GW19 -> still first half
+        self.assertNotIn("WC", avail19); self.assertNotIn("BB", avail19)
+        avail20, _ = chips_available(hist, 20)          # GW20 -> fresh set
+        self.assertEqual(sorted(avail20), ["BB", "FH", "TC", "WC"])
+        avail21, _ = chips_available({"chips": [{"name": "wildcard", "event": 20}]}, 21)
+        self.assertNotIn("WC", avail21)
