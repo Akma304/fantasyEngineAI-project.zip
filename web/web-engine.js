@@ -103,7 +103,7 @@
       show('');
       return r.body;
     })();
-    ready.catch(e => { show('⚠️ ' + diag(e), true); ready = null; });   // allow retry on next call
+    ready.catch(e => { show('⚠️ ' + (e instanceof ApiError ? e.message : diag(e)), true); ready = null; });   // allow retry on next call
     return ready;
   }
 
@@ -148,7 +148,7 @@
       }
       return reply(r.status, r.body);
     } catch (e) {
-      return reply(e instanceof ApiError ? e.status : 500, { detail: diag(e) });
+      return reply(e instanceof ApiError ? e.status : 500, { detail: e instanceof ApiError ? e.message : diag(e) });
     }
   };
 })();
