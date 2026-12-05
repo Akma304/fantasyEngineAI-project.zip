@@ -13,10 +13,10 @@ import zipfile
 ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
 FE, WEB, APP, OUT = (os.path.join(ROOT, d) for d in ("frontend", "web", "app", "docs"))
 PYODIDE_FILES = ["pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"]
-SW = r"""/* Service worker (web build). Shell: network-first (updates show up at once); Pyodide runtime: cache-first
-   (12 MB, versioned folder). FPL/proxy requests are cross-origin and never touched. */
-const CACHE = 'fe-web-v1';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'web-engine.js', 'config.js', 'app.zip', 'manifest.webmanifest',
+STDLIB_SRC, STDLIB_DST = "python_stdlib.zip", "pystdlib.bin"   # renamed: some hosts treat *.zip specially; loaded via stdLibURL
+SW = r"""/* Service worker (web build). Shell: network-first (updates show up at once); Pyodide runtime / app.zip: not touched by the SW. FPL/proxy requests are cross-origin and never touched. */
+const CACHE = 'fe-web-v2';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'web-engine.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
@@ -24,10 +24,7 @@ self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   const put = res => { if (res.ok) { const c = res.clone(); caches.open(CACHE).then(k => k.put(req, c)); } return res; };
-  if (url.pathname.includes('/pyodide/')) {
-    e.respondWith(caches.match(req).then(r => r || fetch(req).then(put)));
-    return;
-  }
+  if (url.pathname.includes('/pyodide/') || url.pathname.endsWith('/app.zip')) return;   // big engine files: browser HTTP cache only
   e.respondWith(fetch(req).then(put).catch(() => caches.match(req).then(r => r || caches.match('index.html'))));
 });
 """
@@ -46,6 +43,11 @@ def main():
         os.makedirs(py_dst)
         for f in PYODIDE_FILES:
             shutil.copy(os.path.join(a.pyodide, f), py_dst)
+    if not os.path.exists(os.path.join(py_dst, STDLIB_DST)) and not os.path.exists(os.path.join(py_dst, STDLIB_SRC)):
+        raise SystemExit("pyodide stdlib missing in " + py_dst)
+    src_std = os.path.join(py_dst, STDLIB_SRC)
+    if os.path.exists(src_std):
+        os.replace(src_std, os.path.join(py_dst, STDLIB_DST))
     os.makedirs(OUT, exist_ok=True)
     for f in ("style.css", "app.js", "manifest.webmanifest"):
         shutil.copy(os.path.join(FE, f), OUT)

@@ -38,7 +38,12 @@
     el.hidden = !text;
   };
 
-  let py = null, ready = null;
+  let py = null, ready = null, stage = '', errLog = [];
+  const diag = e => {                                           // readable failure text for the banner
+    const base = (e && e.message) ? e.message : String(e);   // note: Pyodide's ExitStatus has .status=1, it is NOT an HTTP status
+    const tail = errLog.slice(-3).join(' | ');
+    return `[${stage || 'init'}] ${base}${tail ? ' — ' + tail : ''}`;
+  };
   function loadScript(src) {
     return new Promise((res, rej) => {
       const s = document.createElement('script');
@@ -47,20 +52,48 @@
     });
   }
 
+  // Fail with a precise message if the host serves an HTML error page (or garbage) instead of an engine file.
+  async function preflight() {
+    const checks = [['pyodide/pystdlib.bin', [0x50, 0x4b, 0x03, 0x04], 'zip'],
+                    ['pyodide/pyodide.asm.wasm', [0x00, 0x61, 0x73, 0x6d], 'wasm'],
+                    ['pyodide/pyodide-lock.json', [0x7b], 'json'],
+                    ['app.zip', [0x50, 0x4b, 0x03, 0x04], 'zip']];
+    for (const [path, magic, kind] of checks) {
+      let r;
+      try { r = await origFetch(path, { headers: { Range: 'bytes=0-3' }, cache: 'no-cache' }); }
+      catch { throw new Error(`تعذّر تحميل ${path} (انقطاع شبكة؟)`); }
+      if (!r.ok) throw new Error(`${path} غير موجود على الموقع (HTTP ${r.status})`);
+      const head = new Uint8Array((await r.arrayBuffer()).slice(0, magic.length));
+      if (!magic.every((b, i) => head[i] === b))
+        throw new Error(`${path} وصل تالفاً (النوع ${r.headers.get('content-type') || '?'}، ليس ملف ${kind} صحيحاً)`);
+    }
+  }
+
   function init() {
     if (ready) return ready;
     ready = (async () => {
       if (!PROXY) throw new ApiError(MSG.noProxy, 503);
       show('جارٍ تحميل المحرك (أول مرة قد تأخذ دقيقة)…');
-      const dataP = Promise.all([fpl('bootstrap-static'), fpl('fixtures')]);
-      dataP.catch(() => {});                                       // reported below, avoid unhandled-rejection noise
+      stage = 'تحميل pyodide.js';
       await loadScript('pyodide/pyodide.js');
-      py = await loadPyodide({ indexURL: new URL('pyodide/', location.href).href });
-      const zip = await (await origFetch('app.zip')).arrayBuffer();
-      py.unpackArchive(zip, 'zip', { extractDir: '/py' });
+      stage = 'فحص ملفات المحرك';
+      await preflight();
+      stage = 'تشغيل بايثون';
+      py = await loadPyodide({
+        indexURL: new URL('pyodide/', location.href).href,
+        stdLibURL: new URL('pyodide/pystdlib.bin', location.href).href,
+        stdout: l => console.log(l),
+        stderr: l => { errLog.push(l); if (errLog.length > 30) errLog.shift(); console.error(l); },
+      });
+      stage = 'فك ملفات المحرك';
+      const zr = await origFetch('app.zip', { cache: 'no-cache' });
+      if (!zr.ok) throw new Error('تعذّر تحميل app.zip (HTTP ' + zr.status + ')');
+      py.unpackArchive(await zr.arrayBuffer(), 'zip', { extractDir: '/py' });
       py.runPython("import sys; sys.path.insert(0, '/py')");
+      stage = 'جلب بيانات FPL الحقيقية';
       show('جارٍ جلب بيانات FPL الحقيقية…');
-      const [boot, fixtures] = await dataP;
+      const [boot, fixtures] = await Promise.all([fpl('bootstrap-static'), fpl('fixtures')]);
+      stage = 'تحميل البيانات في المحرك';
       py.globals.set('_boot', JSON.stringify(boot));
       py.globals.set('_fx', JSON.stringify(fixtures));
       const r = JSON.parse(py.runPython('import app.webbridge as wb\nwb.load(_boot, _fx)'));
@@ -70,7 +103,7 @@
       show('');
       return r.body;
     })();
-    ready.catch(e => { show('⚠️ ' + e.message, true); ready = null; });   // allow retry on next call
+    ready.catch(e => { show('⚠️ ' + diag(e), true); ready = null; });   // allow retry on next call
     return ready;
   }
 
@@ -92,7 +125,8 @@
   }
 
   const reply = (status, body) => new Response(JSON.stringify(body), {
-    status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+    status: Number.isInteger(status) && status >= 200 && status <= 599 ? status : 500,
+    headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 
   window.fetch = async (input, opts = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
@@ -114,7 +148,7 @@
       }
       return reply(r.status, r.body);
     } catch (e) {
-      return reply(e.status || 500, { detail: e.message || String(e) });
+      return reply(e instanceof ApiError ? e.status : 500, { detail: diag(e) });
     }
   };
 })();
