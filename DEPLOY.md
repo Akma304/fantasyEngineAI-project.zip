@@ -62,3 +62,5 @@ FEAI_REQUIRE_LIVE=1 python -m app.serve  # حقيقية فقط
 - بناء Docker ونشر Render ولا طبقة FastAPI (`app/api.py`، اختيارية، لم تُشغَّل) لم أجربهم.
 - الـ Free Transfers والشيبس المتبقية **تقدير** من سجل تحويلاتك (قاعدة تقسيم الموسم عند GW19 قد تتغير)؛ عدّلهم يدوياً في الواجهة.
 - هذا التطبيق غير تابع لـ FPL ولا لـ Premier League. لا تضع شعاراتهم، واحترم شروط استخدام الـ API.
+
+> بدون كارت: راجع **DEPLOY-WEB.md** (GitHub Pages + Cloudflare Worker).
