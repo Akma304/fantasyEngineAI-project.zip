@@ -38,10 +38,18 @@
     el.hidden = !text;
   };
 
+  // Root cause of the "Program terminated with exit(1)" on Arabic phones (reproduced with Playwright locale=ar-EG):
+  // Emscripten's tzset() takes the time-zone name from date.toLocaleTimeString(undefined,{timeZoneName:'short'}).split(' ')[1].
+  // In an Arabic locale that string has Arabic digits / no such space, CPython's start-up then aborts. Force en-US for that call only.
+  const _tlts = Date.prototype.toLocaleTimeString;
+  Date.prototype.toLocaleTimeString = function (loc, opts) {
+    return _tlts.call(this, loc === undefined && opts && opts.timeZoneName ? 'en-US' : loc, opts);
+  };
+
   let py = null, ready = null, stage = '', errLog = [];
   const diag = e => {                                           // readable failure text for the banner
     const base = (e && e.message) ? e.message : String(e);   // note: Pyodide's ExitStatus has .status=1, it is NOT an HTTP status
-    const tail = errLog.slice(-3).join(' | ');
+    const tail = errLog.slice(-6).join(' | ');
     return `[${stage || 'init'}] ${base}${tail ? ' — ' + tail : ''}`;
   };
   function loadScript(src) {
@@ -60,10 +68,18 @@
                     ['app.zip', [0x50, 0x4b, 0x03, 0x04], 'zip']];
     for (const [path, magic, kind] of checks) {
       let r;
-      try { r = await origFetch(path, { headers: { Range: 'bytes=0-3' }, cache: 'no-cache' }); }
+      try { r = await origFetch(path, { cache: 'no-cache' }); }
       catch { throw new Error(`تعذّر تحميل ${path} (انقطاع شبكة؟)`); }
       if (!r.ok) throw new Error(`${path} غير موجود على الموقع (HTTP ${r.status})`);
-      const head = new Uint8Array((await r.arrayBuffer()).slice(0, magic.length));
+      let head;
+      if (r.body && r.body.getReader) {                          // first decoded bytes only, then stop downloading
+        const rd = r.body.getReader();
+        const { value } = await rd.read();
+        rd.cancel().catch(() => {});
+        head = (value || new Uint8Array()).slice(0, magic.length);
+      } else {
+        head = new Uint8Array((await r.arrayBuffer()).slice(0, magic.length));
+      }
       if (!magic.every((b, i) => head[i] === b))
         throw new Error(`${path} وصل تالفاً (النوع ${r.headers.get('content-type') || '?'}، ليس ملف ${kind} صحيحاً)`);
     }
