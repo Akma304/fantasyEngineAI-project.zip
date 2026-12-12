@@ -1,12 +1,13 @@
 name: Build Android APK
-# GitHub -> Actions -> "Build Android APK" -> Run workflow -> paste your Render URL.
+# GitHub -> Actions -> "Build Android APK" -> Run workflow -> the site URL (default is prefilled).
 # The APK is a thin shell that opens your hosted app, so server updates need no new APK.
 on:
   workflow_dispatch:
     inputs:
       app_url:
-        description: "رابط التطبيق على Render (https://...onrender.com)"
+        description: "رابط الموقع (https://...)"
         required: true
+        default: "https://fantasy-engine-ai.pages.dev"
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -21,6 +22,7 @@ jobs:
         env:
           APP_URL: ${{ inputs.app_url }}
         run: |
+          APP_URL="$(printf '%s' "$APP_URL" | tr -d '[:space:]')"
           case "$APP_URL" in https://*) ;; *) echo "الرابط لازم يبدأ بـ https://"; exit 1;; esac
           sed -i "s#https://REPLACE-ME.onrender.com#${APP_URL%/}#" capacitor.config.json
           npm install
