@@ -84,7 +84,7 @@ class LeagueContext:
     def att_ratio(self, team_id: int, venue: str) -> float:
         """Attack quality relative to league average (1.0 = average)."""
         t = self.teams[team_id]
-        s = (t.str_att_home if venue == "home" else t.str_att_away) / self.avg_att[venue]
+        s = (t.str_att_home if venue == "home" else t.str_att_away) / (self.avg_att[venue] or 1.0)
         if team_id in self.team_xg_pg:
             w = self._w_data(team_id)
             return w * self.team_xg_pg[team_id] / self.L + (1 - w) * s
@@ -93,7 +93,7 @@ class LeagueContext:
     def def_ratio(self, team_id: int, venue: str) -> float:
         """Goals-conceded multiplier relative to league avg (>1 = leaky defence)."""
         t = self.teams[team_id]
-        s = self.avg_def[venue] / (t.str_def_home if venue == "home" else t.str_def_away)
+        s = self.avg_def[venue] / ((t.str_def_home if venue == "home" else t.str_def_away) or self.avg_def[venue] or 1.0)
         if team_id in self.team_xgc_pg:
             w = self._w_data(team_id)
             return w * self.team_xgc_pg[team_id] / self.L + (1 - w) * s

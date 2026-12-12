@@ -51,6 +51,16 @@ def entry(entry_id: int, bundle_json: str) -> str:
         return _out(exc.status, {"detail": exc.message})
 
 
+def _where(exc: BaseException) -> str:
+    """'message  [file.py:LINE]' - lets a phone screenshot pinpoint a bug."""
+    import traceback
+    tb = traceback.extract_tb(exc.__traceback__)
+    if not tb:
+        return str(exc)
+    fr = tb[-1]
+    return f"{exc}  [{fr.filename.split('/')[-1]}:{fr.lineno}]"
+
+
 def get(path_and_query: str) -> str:
     url = urlparse(path_and_query)
     if url.path.startswith("/api/entry/"):          # handled in JS (needs several downloads) - never hit the network from here
@@ -60,7 +70,7 @@ def get(path_and_query: str) -> str:
     except EntryError as exc:
         return _out(exc.status, {"detail": exc.message})
     except Exception as exc:                       # noqa: BLE001 - same behaviour as the HTTP server
-        return _out(400, {"detail": str(exc)})
+        return _out(400, {"detail": _where(exc)})
     return _out(200, out) if out is not None else _out(404, {"detail": "not found"})
 
 
@@ -68,5 +78,5 @@ def post(path: str, body_json: str) -> str:
     try:
         out = serve.handle_post(urlparse(path).path, json.loads(body_json or "{}"))
     except Exception as exc:                       # noqa: BLE001
-        return _out(422, {"detail": str(exc)})
+        return _out(422, {"detail": _where(exc)})
     return _out(200, out) if out is not None else _out(404, {"detail": "not found"})
