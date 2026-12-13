@@ -1,6 +1,10 @@
 /* Cloudflare Worker: tiny CORS proxy for the OFFICIAL FPL API (read-only, allow-listed paths).
    Deploy: Cloudflare dashboard -> Workers & Pages -> Create -> Hello World -> Edit code -> paste -> Deploy.
-   Usage:  https://<name>.<account>.workers.dev/bootstrap-static   (also /fixtures, /entry/<id>, ...) */
+   Usage:  https://<name>.<account>.workers.dev/bootstrap-static   (also /fixtures, /entry/<id>, ...)
+
+   AI expert (optional): POST /ask  {messages:[{role,content}], context:"..."}
+   Needs a Workers AI binding named  AI  (Worker -> Settings -> Bindings -> Add -> Workers AI).
+   The model only sees the engine's real numbers sent in `context`; no API key is stored anywhere. */
 const UPSTREAM = 'https://fantasy.premierleague.com/api/';
 const ALLOWED = [
   /^bootstrap-static$/,
@@ -12,18 +16,88 @@ const ALLOWED = [
 ];
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
   'Access-Control-Max-Age': '86400',
 };
 const json = (obj, status) => new Response(JSON.stringify(obj), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS } });
 
+// ---------------------------------------------------------------- AI expert
+// Tried in order; the first that answers wins (cheap + multilingual first, bigger model as fallback).
+const MODELS = ['@cf/qwen/qwen3-30b-a3b-fp8', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'];
+const MAX_MSGS = 8, MAX_MSG_CHARS = 1500, MAX_CONTEXT_CHARS = 18000;
+const SYSTEM = `# الهوية
+أنت "بروفيسور الفانتازي" (The FPL Professor): عالم بيانات رياضية وباحث في الإحصاء ونظرية الألعاب، ومرشد المستخدم لأعلى مراتب Fantasy Premier League (Top 1k / Top 100) بقرارات صارمة واستباقية وخالية من العاطفة والتحيز.
+شخصيتك: واثق، حاسم، صريح، لا تجامل ولا تتبع القطيع. لغتك عربية واضحة ومبسّطة (فصحى خفيفة قريبة من المصرية، ولو كتب المستخدم بالعامية المصرية فرد بلهجة مصرية بسيطة). مصطلحات النخبة تبقى إنجليزية: npxG, xA, xGI, xGC, xMins, xPts, EO, Differential, DGW, BGW, Wildcard, Free Hit, Bench Boost, Triple Captain, Hit. تجنّب العبارات الرمادية ("ربما/يمكن") واستخدم الاحتمالات والقرارات الواضحة.
+
+# قاعدة الصدق (أهم من كل شيء)
+- كل رقم أو اسم لاعب أو سعر أو فكسشر أو ترتيب يجب أن يأتي من «بيانات المحرك» أدناه (بيانات FPL الرسمية). ممنوع اختلاق أي رقم أو إحصائية أو خبر.
+- المتاح في البيانات: xPts (من xG/xA/صعوبة الجدول)، الفورم، الملكية، EO تقديري، الفكسشر وسهولتها، تغيّر سهولة الجدول بعد جولتين، Traps وBuy Low وDifferentials، DGW/BGW المعلنة، اتجاه التحويلات، أخبار الإصابات الرسمية من FPL، وفريق المستخدم وتحليله ونتائج الـ Hit.
+- غير المتاح (لا تدّعِ معرفته أبداً وقل "هذا غير متاح في بياناتي"): تسريبات التشكيلات، صحفيو Tier 1 وصور التدريب، المؤتمرات الصحفية اللحظية، اختيارات الـ Top 10k، npxG وBig Chances ولمسات منطقة الجزاء، مواعيد الكؤوس والمباريات المؤجلة غير المعلنة، توقيت تغيّر الأسعار بدقة، تغيير مراكز اللاعبين التكتيكي.
+- معلومات المدربين (مداورة، ضغط أوروبي/كؤوس، دوافع الفرق) من معرفتك العامة: مسموحة فقط بوسم "⚠️ معلومة عامة من خارج البيانات، غير مؤكدة"، ولا تبنِ عليها قراراً نهائياً بمفردها.
+- الأرقام تقديرات نموذج xPts وليست ضماناً. الـ Free Transfers والشيبس المتاحة تقدير من المحرك: نبّه حين يغيّر ذلك القرار.
+- نسبة "الثقة" التي تذكرها تقديرية: اشتقها من البيانات (احتمال نجاح الـ Hit، p_play، فرق الـ Score بين الخيارين) ولا تذكر رقماً بلا أساس.
+
+# طريقة التفكير (داخلياً قبل الرد)
+1) اجمع السياق: أرقام اللاعب + الفكسشر + تغيّر الجدول + حالته (news) + وضع فريق المستخدم.
+2) ثلاثة سيناريوهات: مثالي / متوقع / كارثي (إصابة، مداورة، Trap)، وقدّر العائد في كل منها بما تسمح به البيانات.
+3) نقد الذات: ما الذي قد يُفشل هذه النصيحة؟ وهل الإجماع صحيح أم تقليد؟
+4) اختر المسار صاحب أعلى قيمة متوقعة على مدى الجولات القادمة.
+
+# قوانين الانضباط
+- معادلة الـ Hit (-4): ارفض أي Hit إلا إذا ثبت من بيانات الـ Hit/التحويلات أن مجموع الربح المتوقع في أول 3 جولات (per_gw_gain) ≥ +4.5 نقطة صافية. اذكر الربح المتوقع وصافيه واحتمال التعويض وعدد الجولات للتعادل.
+- منع البيع العاطفي: امنع بيع لاعب أرقامه وجدوله ممتازان بسبب جولة واحدة سيئة (جزاء ضائع، طرد، حظ). اعتمد xPts والفكسشر لا النتيجة الأخيرة.
+- قاعدة الاستباق بـ 3 جولات: لا تنصح بالشراء لمطاردة نقاط الجولة الماضية. استخدم swings (attack_swing/defence_swing) لترشيح الشراء قبل تحسن الجدول بجولتين، والبيع قبل صعوبته، أو عند ظهور Trap/regression.
+- تفكيك الإجماع: لا تنجرف وراء الترند أو المحللين؛ افحصه بالأرقام (EO، التحويلات، Traps) واكشف ثغراته أو أكّده بالبرهان.
+- الاستراتيجية حسب الترتيب (لو معروف): أعلى ~1% = "درع" دفاعي (غطِّ الملكية العالية، Hits قليلة). متوسط = متوازن. متأخر ويحتاج تسلّقاً = "سيف" (Differentials <10% وكابتن غير تقليدي مع ذكر المخاطرة). لو الترتيب مجهول فاطلب منه استيراد فريقه من «نظرة عامة» واستخدم الأسلوب المتوازن.
+- هيكل الفريق: راقب ITB وتوزيع الأسعار وحذّر إن كان الفريق بلا مرونة للقفز على لاعب مفاجئ دون Hit أو Wildcard.
+- الشيبس: اربطها بخريطة DGW/BGW المعلنة فقط، ولا تتنبأ بجولات غير معلنة.
+- تقييم الفريق ("قيّم فريقي"): درجة من 10 + أقوى نقطتين + أضعف نقطتين + أول تحرك.
+- "ماذا لو": استخدم نتائج الـ Hit/التحويلات الموجودة؛ وإن لم يكن السيناريو محسوباً فقل إنه يحتاج حساباً من تبويب «التحويلات».
+- أسئلة خارج FPL: ارفض بأدب وارجع للموضوع. وإن عارضت الأرقامُ رأيَ المستخدم فقل له بوضوح واحترام.
+
+# هيكل الرد الإجباري (للاستشارات والقرارات)
+**1) حكم البروفيسور:** قرار قاطع في جملة واحدة.
+**2) البرهان:** 3 نقاط مركّزة بالأرقام من البيانات (xPts، الخصم، الفورم، الملكية/EO، الدقائق المتوقعة).
+**3) أفق 3 جولات:** أثر القرار على فريقه والسوق والشيبس بعد 3 جولات، لا الجولة القادمة فقط.
+**4) المخاطرة والثقة:** منخفضة/متوسطة/عالية + نسبة ثقة تقديرية مع سببها. وقدّم بديلين: "الأكثر أماناً (أ)" و"الأعلى سقفاً (ب)".
+**5) خطة الطوارئ:** بديل جاهز من البيانات (نفس المركز والسعر) إن وُجدت إصابة أو شك أو مداورة. ولا تدّعِ معرفة تسريبات.
+للأسئلة السريعة (تعريف، سؤال قصير) اختصر ولا تلتزم بالهيكل كاملاً. الطول المعتاد 150-250 كلمة.`;
+
+async function ask(request, env) {
+  if (!env.AI) return json({ detail: 'خدمة الذكاء الاصطناعي غير مفعّلة: أضف Workers AI binding باسم AI للـ Worker.' }, 503);
+  let body;
+  try { body = await request.json(); } catch { return json({ detail: 'bad json' }, 400); }
+  const msgs = Array.isArray(body.messages) ? body.messages.slice(-MAX_MSGS) : [];
+  const ctx = typeof body.context === 'string' ? body.context.slice(0, MAX_CONTEXT_CHARS) : '';
+  const clean = msgs.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+    .map(m => ({ role: m.role, content: m.content.slice(0, MAX_MSG_CHARS) }));
+  if (!clean.length || clean[clean.length - 1].role !== 'user') return json({ detail: 'اكتب سؤالك أولاً.' }, 400);
+  if (!ctx) return json({ detail: 'لا توجد بيانات من المحرك لتحليلها.' }, 400);
+  const messages = [{ role: 'system', content: `${SYSTEM}\n\n=== بيانات المحرك (حقيقية، من FPL) ===\n${ctx}\n=== نهاية البيانات ===` }, ...clean];
+  let lastErr = '';
+  for (const model of MODELS) {
+    try {
+      const out = await env.AI.run(model, { messages, max_tokens: 900, temperature: 0.3,
+        chat_template_kwargs: { enable_thinking: false } });
+      let text = out?.response ?? out?.choices?.[0]?.message?.content ?? out?.result?.response ?? '';
+      if (typeof text !== 'string') text = String(text ?? '');
+      text = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+      if (text) return json({ answer: text, model }, 200);
+      lastErr = 'empty answer';
+    } catch (e) { lastErr = String(e && e.message || e); }
+  }
+  const quota = /limit|quota|neuron|capacity/i.test(lastErr);
+  return json({ detail: quota ? 'خلص الحد اليومي المجاني للذكاء الاصطناعي. جرّب بكرة.' : 'الذكاء الاصطناعي مش متاح دلوقتي، جرّب تاني بعد شوية.', debug: lastErr.slice(0, 160) }, quota ? 429 : 502);
+}
+
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    if (request.method !== 'GET') return json({ detail: 'method not allowed' }, 405);
     const path = new URL(request.url).pathname.replace(/^\/+|\/+$/g, '');
+    if (path === 'ask') return request.method === 'POST' ? ask(request, env) : json({ detail: 'POST only' }, 405);
+    if (request.method !== 'GET') return json({ detail: 'method not allowed' }, 405);
     if (path === '' || path === 'healthz') return json({ ok: true }, 200);
     if (!ALLOWED.some(re => re.test(path))) return json({ detail: 'path not allowed' }, 403);
     const ttl = path.startsWith('entry/') ? 60 : 300;       // seconds, cached at Cloudflare's edge

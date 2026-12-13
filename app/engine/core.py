@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from ..data.loader import load_league
 from ..models import LeagueData
-from . import captaincy, chips, differentials, hits, squad as squad_tools, traps
+from . import captaincy, chips, differentials, hits, outlook, squad as squad_tools, traps
 from .context import LeagueContext
 import math
 
@@ -30,6 +30,11 @@ class FantasyEngine:
 
     def differentials(self, **kw) -> list[dict]:
         return differentials.find(self.ctx, **kw)
+
+    def outlook(self, gw=None, squad_ids=None) -> dict:
+        gw = gw or self.ctx.gw
+        return {"gw": gw, "swings": outlook.fixture_swings(self.ctx, gw), "gw_map": outlook.gw_map(self.ctx, gw),
+                "market": outlook.market(self.ctx), "news": outlook.news(self.ctx, squad_ids)}
 
     def hit(self, moves: list[tuple[int, int]], free_transfers=1, horizon=5, gw=None) -> dict:
         return hits.evaluate(self.ctx, moves, free_transfers, horizon, gw)

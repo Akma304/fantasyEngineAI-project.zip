@@ -70,3 +70,15 @@ th{color:var(--muted);font-weight:600;font-size:12px}.scroll{overflow-x:auto}
 .chipcard h3{display:flex;justify-content:space-between;margin:0 0 6px}
 .err{color:var(--bad)} footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
 svg text{fill:var(--muted);font-size:11px;font-family:inherit}
+
+/* AI expert chat */
+.chat{display:flex;flex-direction:column;gap:10px;margin:12px 0;min-height:120px}
+.msg{max-width:92%;padding:10px 14px;border-radius:14px;line-height:1.7;word-break:break-word;border:1px solid var(--line)}
+.msg.user{align-self:flex-start;background:var(--panel2)}
+.msg.bot{align-self:flex-end;background:#10261d;border-color:#1f5a3b}
+.msg.err{align-self:center;background:#3a1218;border-color:#6b2230;color:#ffb3bd}
+.msg small{display:block;color:var(--muted);margin-top:6px}
+.quick{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.quick button{background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:6px 12px;border-radius:999px;font:inherit;font-size:13px;cursor:pointer}
+.askrow{display:flex;gap:8px;position:sticky;bottom:0;background:var(--bg);padding:8px 0}
+.askrow textarea{flex:1;min-height:46px;max-height:140px;resize:vertical;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px;font:inherit}

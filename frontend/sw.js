@@ -1,6 +1,6 @@
 /* Service worker: caches only the app shell so the app opens instantly / offline.
    /api/* is NEVER cached (stale analysis or squads would be misleading). */
-const CACHE = 'fe-shell-v1';
+const CACHE = 'fe-shell-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
 

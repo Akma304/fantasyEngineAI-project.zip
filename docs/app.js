@@ -22,7 +22,7 @@ const COMP_LABEL = { form: 'الفورم', opponent: 'ضعف الخصم', venue:
 const VERDICT = { TAKE: ['b-green', 'نفّذ ✅'], HOLD: ['b-gray', 'احتفظ'], FORCED: ['b-amber', 'إجباري'],
   TRAP: ['b-red', 'TRAP'], WATCH: ['b-amber', 'WATCH'], BUY_LOW: ['b-green', 'BUY LOW'] };
 
-const S = { meta: null, players: new Map(), squad: store.get('fe_squad', []), analysis: null, strategy: 'balanced', gw: null };
+const S = { entry: store.get('fe_rank', null), chat: [], ctxCache: null, meta: null, players: new Map(), squad: store.get('fe_squad', []), analysis: null, strategy: 'balanced', gw: null };
 
 const posB = p => `<span class="pos ${esc(p)}">${esc(p)}</span>`;
 const badge = v => { const [c, t] = VERDICT[v] || ['b-gray', v]; return `<span class="badge ${c}">${esc(t)}</span>`; };
@@ -57,7 +57,7 @@ async function boot() {
   showTab(location.hash.slice(1) || 'overview');
 }
 
-const loaders = { overview: loadOverview, captain: loadCaptain, traps: loadTraps, chips: loadChips, matches: loadMatches, transfers: loadTransfers };
+const loaders = { expert: loadExpert, overview: loadOverview, captain: loadCaptain, traps: loadTraps, chips: loadChips, matches: loadMatches, transfers: loadTransfers };
 function showTab(name) {
   if (!$('#tab-' + name)) name = 'overview';
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
@@ -156,7 +156,7 @@ async function importEntry() {
   btn.disabled = true; msg.innerHTML = '<p class="muted">جارٍ جلب فريقك من FPL…</p>';
   try {
     const r = await api('/api/entry/' + id);
-    store.set('fe_entry', id);
+    store.set('fe_entry', id); S.entry = r.entry; store.set('fe_rank', r.entry);
     S.squad = r.squad_ids; S.analysis = null; $('#analysis').innerHTML = '';
     $('#bank').value = r.bank; $('#ft').value = r.free_transfers;
     $$('.chipset input').forEach(i => { i.checked = r.chips_available.includes(i.value); });
@@ -330,6 +330,90 @@ async function loadMatches() {
         <div style="margin-top:6px">${m.tags.map(t => `<span class="badge b-blue">${esc(t)}</span>`).join(' ')}</div></div>`).join('') || '<div class="card empty">لا مباريات في هذه الجولة (BGW)</div>'}</div>`);
     $('#mGw').onchange = e => { S.gw = Math.min(38, Math.max(S.meta.next_gw, +e.target.value || S.meta.next_gw)); loadMatches(); };
   } catch (e) { fail('tab-matches', e); }
+}
+
+
+/* ------------------------------------------------------------ AI expert */
+/* The model never sees the open web: the browser sends ONLY the engine's real numbers as context. */
+const slim = {
+  cap: x => ({ name: x.name, team: x.team, pos: x.pos, price: x.price, own: x.ownership, eo: x.eo, opp: x.opponents, score: x.score, xpts: x.xpts, p_play: x.p_play, flags: x.flags }),
+  trap: x => ({ name: x.name, team: x.team, pos: x.pos, price: x.price, own: x.ownership, verdict: x.verdict, score: x.score, z: x.gap_z, reasons: x.reasons?.slice(0, 2) }),
+  diff: x => ({ name: x.name, team: x.team, pos: x.pos, price: x.price, own: x.ownership, xpts4: x.xpts_next4, score: x.score }),
+};
+async function expertContext() {
+  const key = JSON.stringify([S.squad, S.gw, S.strategy, $('#bank')?.value, $('#ft')?.value, chipsAvail()]);
+  if (S.ctxCache && S.ctxCache.key === key && Date.now() - S.ctxCache.t < 120000) return S.ctxCache.text;
+  const haveSquad = S.squad.length === 15;
+  const [cap, tr, df, out, an] = await Promise.all([
+    api(`/api/captain?top=6&strategy=balanced&gw=${S.gw}`), api('/api/traps?top=5'),
+    api('/api/differentials?top=6&max_ownership=10'),
+    api(`/api/outlook?gw=${S.gw}${haveSquad ? '&squad=' + S.squad.join(',') : ''}`),
+    haveSquad ? post('/api/squad', { squad_ids: S.squad, bank: +$('#bank')?.value || 0, free_transfers: +$('#ft')?.value || 1,
+      available_chips: chipsAvail(), horizon: 5 }).catch(() => null) : Promise.resolve(null),
+  ]);
+  const parts = [`الجولة القادمة: GW${S.gw} | مصدر البيانات: ${S.meta.source} (FPL الرسمي)`];
+  if (S.entry) parts.push(`المستخدم: ترتيب عام ${S.entry.overall_rank ?? 'غير معروف'} من حوالي 11 مليون لاعب (تقدير)، نقاط ${S.entry.overall_points ?? '-'}`);
+  else parts.push('ترتيب المستخدم: غير معروف (لم يستورد فريقه).');
+  parts.push('## ترشيحات الكابتن (متوازن)\n' + JSON.stringify({ captain: slim.cap(cap.captain || {}), vice: cap.vice?.name, ranking: cap.ranking.map(slim.cap) }));
+  parts.push('## Traps و Buy Low\n' + JSON.stringify({ traps: tr.traps.map(slim.trap), buy_low: tr.buy_low.map(slim.trap) }));
+  parts.push('## Differentials (ملكية <10%)\n' + JSON.stringify(df.map(slim.diff)));
+  parts.push('## نظرة مستقبلية (تغير سهولة الفكسشر: الأرقام أعلى = أسهل)\n' + JSON.stringify(out.swings));
+  parts.push('## خريطة DGW/BGW المعلنة حتى الآن\n' + JSON.stringify(out.gw_map));
+  parts.push('## حركة التحويلات هذه الجولة (مؤشر ضغط الأسعار فقط)\n' + JSON.stringify(out.market));
+  parts.push(`## أخبار الإصابات/الشك الرسمية من FPL ${haveSquad ? '(للاعبي فريقه)' : '(للأكثر ملكية)'}\n` + JSON.stringify(out.news));
+  if (an && an.valid) {
+    parts.push('## فريق المستخدم\n' + JSON.stringify({
+      formation: an.formation, xi_xpts: an.xi_xpts, bank: an.bank, free_transfers_estimate: +$('#ft')?.value || 1, total_value: an.total_value,
+      xi: an.xi.map(p => `${p.name}(${p.team},${p.pos},xP${p.xpts},play${p.p_play})`), bench: an.bench.map(p => `${p.name}(${p.team},xP${p.xpts})`),
+      captain: an.captain?.name, vice: an.vice?.name, traps_in_squad: an.traps_in_squad.map(slim.trap),
+      transfer_options: an.transfer_options.slice(0, 4).map(o => ({ moves: o.moves.map(m => `${m.out.name}->${m.in.name}`), expected_gain: o.expected_gain, per_gw_gain: o.per_gw_gain, hit_cost: o.hit_cost, net_after_hit: o.net_after_hit,
+        net_vs_rolling_ft: o.net_vs_rolling_ft, prob_positive: o.prob_positive, breakeven_gws: o.breakeven_gws, verdict: o.verdict })),
+      chips: an.chips }));
+  } else if (haveSquad) parts.push('## فريق المستخدم\nالفريق غير صالح أو لم يُحلَّل بعد (اطلب منه الضغط على «حلّل» في «فريقي»).');
+  else parts.push('## فريق المستخدم\nلم يضف فريقه بعد. اطلب منه استيراده من «نظرة عامة» لتحليل شخصي.');
+  const text = parts.join('\n\n').slice(0, 17000);
+  S.ctxCache = { key, t: Date.now(), text };
+  return text;
+}
+const mdLite = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,3}\s*(.+)$/gm, '<b>$1</b>').replace(/\n/g, '<br>');
+function chatRender() {
+  $('#chatLog').innerHTML = S.chat.map(m => `<div class="msg ${m.role === 'user' ? 'user' : m.err ? 'err' : 'bot'}">${mdLite(m.content)}</div>`).join('')
+    || '<div class="muted">اسألني عن الكابتن، الـ Hit، الشيبس، أو اطلب «قيّم فريقي». كل إجاباتي من أرقام المحرك الحقيقية.</div>';
+  const log = $('#chatLog'); log.lastElementChild?.scrollIntoView({ block: 'end' });
+}
+async function sendAsk(text) {
+  text = (text || '').trim().slice(0, 1500);
+  if (!text || S.asking) return;
+  const proxy = (window.FEAI_PROXY || '').replace(/\/+$/, '');
+  S.chat.push({ role: 'user', content: text }); $('#askIn').value = ''; chatRender();
+  if (!proxy) { S.chat.push({ role: 'assistant', err: 1, content: 'الخبير يحتاج الـ Worker على Cloudflare (FEAI_PROXY غير مضبوط).' }); chatRender(); return; }
+  S.asking = true; $('#askBtn').disabled = true;
+  S.chat.push({ role: 'assistant', content: '…جارٍ التحليل', tmp: 1 }); chatRender();
+  try {
+    const context = await expertContext();
+    const hist = S.chat.filter(m => !m.err && !m.tmp).slice(-7).map(m => ({ role: m.role, content: m.content }));
+    const r = await fetch(proxy + '/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: hist, context }) });
+    let j = {}; try { j = await r.json(); } catch { /* non-JSON */ }
+    S.chat = S.chat.filter(m => !m.tmp);
+    if (!r.ok) throw new Error(j.detail || 'HTTP ' + r.status);
+    S.chat.push({ role: 'assistant', content: j.answer });
+  } catch (e) {
+    S.chat = S.chat.filter(m => !m.tmp);
+    S.chat.push({ role: 'assistant', err: 1, content: 'تعذّر الرد: ' + e.message });
+  }
+  S.asking = false; $('#askBtn').disabled = false; chatRender();
+}
+function loadExpert() {
+  const quick = ['مين الكابتن الأفضل؟', 'قيّم فريقي', 'أعمل Hit ولا لأ؟', 'مين Differential يستاهل؟', 'أي فريق جدوله هيسهل؟', 'خطة الشيبس'];
+  setHTML('tab-expert', `<div class="card"><h2>🤖 الخبير</h2>
+    <p class="muted">بيحلل بأرقام المحرك الحقيقية فقط، وبيقولك "مش عندي" لو المعلومة مش موجودة. الأرقام تقديرات مش ضمان.</p>
+    <div class="quick">${quick.map(q => `<button data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+    <div id="chatLog" class="chat"></div>
+    <div class="askrow"><textarea id="askIn" placeholder="اكتب سؤالك…" maxlength="1500"></textarea><button id="askBtn" class="primary">إرسال</button></div></div>`);
+  chatRender();
+  $('#askBtn').onclick = () => sendAsk($('#askIn').value);
+  $('#askIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAsk($('#askIn').value); } });
+  $$('[data-q]', $('#tab-expert')).forEach(b => b.onclick = () => sendAsk(b.dataset.q));
 }
 
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {

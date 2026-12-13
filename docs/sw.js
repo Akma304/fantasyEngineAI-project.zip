@@ -1,5 +1,5 @@
 /* Service worker (web build). Shell: network-first (updates show up at once); Pyodide runtime / app.zip: not touched by the SW. FPL/proxy requests are cross-origin and never touched. */
-const CACHE = 'fe-web-v4';
+const CACHE = 'fe-web-v5';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'web-engine.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));

@@ -98,6 +98,9 @@ def handle_get(path: str, qs: dict):
     m = re.fullmatch(r"/api/entry/(\d{1,8})", path)
     if m and int(m.group(1)) >= 1:
         return e.import_entry(int(m.group(1)))            # EntryError carries its own HTTP status
+    if path == "/api/outlook":
+        ids = [int(x) for x in _q(qs, "squad", str, "").split(",") if x.strip().isdigit()]
+        return e.outlook(_q(qs, "gw", int), ids or None)
     if path == "/api/matches":
         return e.matches(_q(qs, "gw", int))
     if path == "/api/autosquad":
