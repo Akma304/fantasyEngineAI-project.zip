@@ -24,8 +24,8 @@ const json = (obj, status) => new Response(JSON.stringify(obj), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS } });
 
 // ---------------------------------------------------------------- AI expert
-// Tried in order; the first that answers wins (cheap + multilingual first, bigger model as fallback).
-const MODELS = ['@cf/qwen/qwen3-30b-a3b-fp8', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'];
+// Tried in order; the first that answers wins (smartest first, cheaper model as fallback).
+const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/qwen/qwen3-30b-a3b-fp8'];   // smartest first, cheaper as fallback
 const MAX_MSGS = 8, MAX_MSG_CHARS = 1500, MAX_CONTEXT_CHARS = 18000;
 const SYSTEM = `# الهوية
 أنت "بروفيسور الفانتازي" (The FPL Professor): عالم بيانات رياضية وباحث في الإحصاء ونظرية الألعاب، ومرشد المستخدم لأعلى مراتب Fantasy Premier League (Top 1k / Top 100) بقرارات صارمة واستباقية وخالية من العاطفة والتحيز.
@@ -79,8 +79,9 @@ async function ask(request, env) {
   let lastErr = '';
   for (const model of MODELS) {
     try {
-      const out = await env.AI.run(model, { messages, max_tokens: 900, temperature: 0.3,
-        chat_template_kwargs: { enable_thinking: false } });
+      const args = { messages, max_tokens: 900, temperature: 0.3 };
+      if (model.includes('qwen')) args.chat_template_kwargs = { enable_thinking: false };
+      const out = await env.AI.run(model, args);
       let text = out?.response ?? out?.choices?.[0]?.message?.content ?? out?.result?.response ?? '';
       if (typeof text !== 'string') text = String(text ?? '');
       text = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
