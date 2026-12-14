@@ -76,8 +76,40 @@ const SYSTEM = `# الهوية
 **5) خطة الطوارئ:** بديل جاهز من البيانات (نفس المركز والسعر) إن وُجدت إصابة أو شك أو مداورة. ولا تدّعِ معرفة تسريبات.
 للأسئلة السريعة (تعريف، سؤال قصير) اختصر ولا تلتزم بالهيكل كاملاً. الطول المعتاد 150-250 كلمة.`;
 
+// Free external providers (OpenAI-compatible). Each is used only if its secret exists in the Worker
+// (Settings -> Variables and Secrets -> Add -> Secret). They are tried in this order, then Cloudflare AI.
+const EXTERNAL = [
+  { name: 'openrouter', key: 'OPENROUTER_API_KEY', url: 'https://openrouter.ai/api/v1/chat/completions',
+    models: ['nvidia/nemotron-3-ultra-550b-a55b:free'], headers: { 'X-Title': 'Fantasy Engine AI' } },
+  { name: 'gemini', key: 'GEMINI_API_KEY', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    models: ['gemini-3.5-flash-lite', 'gemma-4-31b-it'] },
+];
+async function callCompat(prov, key, model, messages) {
+  let msgs = messages;
+  if (/gemma/i.test(model)) {            // Gemma on the Gemini API rejects the system role: fold it into the first user turn
+    const sys = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
+    const rest = messages.filter(m => m.role !== 'system');
+    msgs = rest.length ? [{ role: 'user', content: `${sys}\n\n---\n${rest[0].content}` }, ...rest.slice(1)] : rest;
+  }
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 25000);
+  try {
+    const r = await fetch(prov.url, {
+      method: 'POST', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, ...(prov.headers || {}) },
+      body: JSON.stringify({ model, messages: msgs, max_tokens: 1600, temperature: 0.2 }),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status} ${(await r.text()).slice(0, 120)}`);
+    const j = await r.json();
+    console.log('ai', prov.name, model, JSON.stringify(j.usage || {}));
+    let t = j?.choices?.[0]?.message?.content ?? '';
+    if (Array.isArray(t)) t = t.map(c => c.text || '').join('');
+    return String(t || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  } finally { clearTimeout(timer); }
+}
+
 async function ask(request, env) {
-  if (!env.AI) return json({ detail: 'خدمة الذكاء الاصطناعي غير مفعّلة: أضف Workers AI binding باسم AI للـ Worker.' }, 503);
+  if (!env.AI && !EXTERNAL.some(p => env[p.key])) return json({ detail: 'خدمة الذكاء الاصطناعي غير مفعّلة: أضف Workers AI binding باسم AI للـ Worker.' }, 503);
   let body;
   try { body = await request.json(); } catch { return json({ detail: 'bad json' }, 400); }
   const msgs = Array.isArray(body.messages) ? body.messages.slice(-MAX_MSGS) : [];
@@ -88,7 +120,19 @@ async function ask(request, env) {
   if (!ctx) return json({ detail: 'لا توجد بيانات من المحرك لتحليلها.' }, 400);
   const messages = [{ role: 'system', content: `${SYSTEM}\n\n=== بيانات المحرك (حقيقية، من FPL) ===\n${ctx}\n=== نهاية البيانات ===` }, ...clean];
   let lastErr = '';
-  for (const model of MODELS) {
+  // 1) external free providers (only those whose secret key is set), 2) Cloudflare Workers AI as the safety net.
+  for (const prov of EXTERNAL) {
+    const key = env[prov.key];
+    if (!key) continue;
+    for (const model of prov.models) {
+      try {
+        const text = await callCompat(prov, key, model, messages);
+        if (text) return json({ answer: text, model: `${prov.name}:${model}` }, 200);
+        lastErr = `${prov.name}: empty answer`;
+      } catch (e) { lastErr = `${prov.name}: ${String(e && e.message || e)}`; console.log('ai-fail', prov.name, model, lastErr.slice(0, 200)); }
+    }
+  }
+  if (env.AI) for (const model of MODELS) {
     try {
       // gpt-oss is a reasoning model: its thinking tokens count against max_tokens, so leave room.
       const args = { messages, max_tokens: model.includes('gpt-oss') ? 1600 : 900, temperature: 0.2 };
