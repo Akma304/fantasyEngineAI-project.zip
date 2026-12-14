@@ -25,7 +25,7 @@ const json = (obj, status) => new Response(JSON.stringify(obj), {
 
 // ---------------------------------------------------------------- AI expert
 // Tried in order; the first that answers wins (smartest first, cheaper model as fallback).
-const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/qwen/qwen3-30b-a3b-fp8'];   // smartest first, cheaper as fallback
+const MODELS = ['@cf/openai/gpt-oss-120b', '@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/qwen/qwen3-30b-a3b-fp8'];   // smartest first, cheaper as fallback
 const MAX_MSGS = 8, MAX_MSG_CHARS = 1500, MAX_CONTEXT_CHARS = 18000;
 const SYSTEM = `# الهوية
 أنت "بروفيسور الفانتازي" (The FPL Professor): عالم بيانات رياضية وباحث في الإحصاء ونظرية الألعاب، ومرشد المستخدم لأعلى مراتب Fantasy Premier League (Top 1k / Top 100) بقرارات صارمة واستباقية وخالية من العاطفة والتحيز.
@@ -90,10 +90,15 @@ async function ask(request, env) {
   let lastErr = '';
   for (const model of MODELS) {
     try {
-      const args = { messages, max_tokens: 900, temperature: 0.2 };
+      // gpt-oss is a reasoning model: its thinking tokens count against max_tokens, so leave room.
+      const args = { messages, max_tokens: model.includes('gpt-oss') ? 1600 : 900, temperature: 0.2 };
       if (model.includes('qwen')) args.chat_template_kwargs = { enable_thinking: false };
       const out = await env.AI.run(model, args);
-      let text = out?.response ?? out?.choices?.[0]?.message?.content ?? out?.result?.response ?? '';
+      console.log('ai', model, JSON.stringify(out?.usage || out?.result?.usage || {}));   // visible in Worker logs
+      const o = out?.result ?? out;
+      const outMsg = Array.isArray(o?.output) ? o.output.find(x => x.type === 'message') : null;
+      let text = o?.response ?? o?.choices?.[0]?.message?.content
+        ?? (outMsg && Array.isArray(outMsg.content) ? outMsg.content.map(c => c.text || '').join('') : '') ?? '';
       if (typeof text !== 'string') text = String(text ?? '');
       text = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
       if (text) return json({ answer: text, model }, 200);
