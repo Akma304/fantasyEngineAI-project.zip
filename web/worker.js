@@ -82,7 +82,7 @@ const EXTERNAL = [
   { name: 'openrouter', key: 'OPENROUTER_API_KEY', url: 'https://openrouter.ai/api/v1/chat/completions',
     models: ['nvidia/nemotron-3-ultra-550b-a55b:free'], headers: { 'X-Title': 'Fantasy Engine AI' } },
   { name: 'gemini', key: 'GEMINI_API_KEY', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-    models: ['gemini-3.5-flash-lite', 'gemma-4-31b-it'] },
+    models: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemma-4-31b-it']   // full Flash first (each model has its own free daily quota) },
 ];
 async function callCompat(prov, key, model, messages) {
   let msgs = messages;
